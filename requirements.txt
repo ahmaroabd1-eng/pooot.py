@@ -1,0 +1,11 @@
+python-telegram-bot>=21,<23
+telethon
+cryptography
+Pillow
+imagehash
+pytesseract
+PyMuPDF
+python-docx
+openpyxl
+SpeechRecognition
+google-genai
