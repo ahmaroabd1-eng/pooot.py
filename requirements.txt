@@ -1,10 +1,6 @@
-fastapi
-uvicorn[standard]
-telethon
-cryptography
-pillow
-pytesseract
+python-telegram-bot>=21,<23
 PyMuPDF
+Pillow
+pytesseract
 python-docx
 openpyxl
-imagehash
