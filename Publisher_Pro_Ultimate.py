@@ -1027,4 +1027,628 @@ if FASTAPI_OK:
         return [dict(r) for r in rows]
 
     @app.post("/api/accounts")
-    async def api_
+async def api_add_account(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    phone = str(data.get("phone", "")).strip()
+    if not phone:
+        raise HTTPException(400, "رقم الهاتف مطلوب")
+    api_id = int(data.get("api_id") or TELEGRAM_API_ID or 0)
+    api_hash = data.get("api_hash") or TELEGRAM_API_HASH
+    if not api_id or not api_hash:
+        raise HTTPException(400, "API ID / API Hash مطلوبان")
+    aid = DB.x("INSERT INTO telegram_accounts(user_id,phone,api_id,api_hash,label,status,created_at) VALUES(?,?,?,?,?,?,?)", (uid, phone, api_id, api_hash, data.get("label", ""), "pending", now()))
+    return {"id": aid}
+
+@app.post("/api/accounts/{aid}/send_code")
+async def api_send_code(aid: int, request: Request):
+    uid = uid_from(request)
+    require_account(uid, aid)
+    try:
+        return await TM.send_code(aid)
+    except Exception as e:
+        DB.x("UPDATE telegram_accounts SET last_error=? WHERE id=?", (str(e)[:500], aid))
+        raise HTTPException(400, str(e))
+
+@app.post("/api/accounts/{aid}/verify")
+async def api_verify(aid: int, request: Request):
+    uid = uid_from(request)
+    require_account(uid, aid)
+    data = await body(request)
+    try:
+        return await TM.verify(aid, str(data.get("code", "")).strip(), data.get("password") or None)
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+@app.post("/api/accounts/{aid}/logout")
+async def api_logout(aid: int, request: Request):
+    uid = uid_from(request)
+    require_account(uid, aid)
+    return await TM.logout(aid)
+
+@app.get("/api/accounts/{aid}/dialogs")
+async def api_dialogs(aid: int, request: Request):
+    uid = uid_from(request)
+    require_account(uid, aid)
+    try:
+        return await TM.dialogs(aid)
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+@app.get("/api/projects")
+async def api_projects(request: Request):
+    uid = uid_from(request)
+    rows = DB.q("SELECT * FROM projects WHERE user_id=? ORDER BY id DESC", (uid,)) if not is_owner(uid) else DB.q("SELECT * FROM projects ORDER BY id DESC")
+    return [dict(r) for r in rows]
+
+@app.post("/api/projects")
+async def api_add_project(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    name = str(data.get("name", "")).strip()
+    if not name:
+        raise HTTPException(400, "اسم المشروع مطلوب")
+    pid = DB.x("INSERT INTO projects(user_id,name,description,account_id,created_at) VALUES(?,?,?,?,?)", (uid, name, data.get("description", ""), data.get("account_id") or None, now()))
+    set_setting(uid, "active_project", pid)
+    log_activity(uid, "project_created", pid)
+    return {"id": pid}
+
+@app.post("/api/projects/{pid}/select")
+async def api_select_project(pid: int, request: Request):
+    uid = uid_from(request)
+    require_project(uid, pid)
+    set_setting(uid, "active_project", pid)
+    return {"ok": True}
+
+@app.get("/api/sources")
+async def api_sources(request: Request):
+    uid = uid_from(request)
+    pid = request.query_params.get("project_id") or active_project_id(uid)
+    rows = DB.q("SELECT * FROM sources WHERE project_id=? ORDER BY id DESC", (pid,)) if pid else []
+    return [dict(r) for r in rows]
+
+@app.post("/api/sources")
+async def api_add_source(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    pid = int(data.get("project_id") or active_project_id(uid) or 0)
+    if not pid:
+        raise HTTPException(400, "اختر مشروعًا")
+    require_project(uid, pid)
+    chat = str(data.get("chat_id", "")).strip()
+    if not chat:
+        raise HTTPException(400, "معرف القناة مطلوب")
+    sid = DB.x("INSERT OR IGNORE INTO sources(project_id,account_id,title,chat_id,username,category,priority,created_at) VALUES(?,?,?,?,?,?,?,?)", (pid, data.get("account_id") or None, data.get("title") or chat, chat, chat.lstrip("@"), data.get("category", ""), int(data.get("priority") or 0), now()))
+    return {"id": sid}
+
+@app.get("/api/sources/{sid}/recent")
+async def api_source_recent(sid: int, request: Request):
+    uid = uid_from(request)
+    row = DB.q("SELECT * FROM sources WHERE id=?", (sid,), True)
+    if not row:
+        raise HTTPException(404, "المصدر غير موجود")
+    require_project(uid, row["project_id"])
+    rows = DB.q("SELECT id,text,media_type,created_at FROM content WHERE source_id=? ORDER BY id DESC LIMIT 20", (sid,))
+    return [dict(r) for r in rows]
+
+@app.post("/api/sources/{sid}/toggle")
+async def api_toggle_source(sid: int, request: Request):
+    uid = uid_from(request)
+    row = DB.q("SELECT * FROM sources WHERE id=?", (sid,), True)
+    if not row:
+        raise HTTPException(404, "المصدر غير موجود")
+    require_project(uid, row["project_id"])
+    new = "paused" if row["status"] == "active" else "active"
+    DB.x("UPDATE sources SET status=? WHERE id=?", (new, sid))
+    return {"status": new}
+
+@app.delete("/api/sources/{sid}")
+async def api_delete_source(sid: int, request: Request):
+    uid = uid_from(request)
+    row = DB.q("SELECT * FROM sources WHERE id=?", (sid,), True)
+    if not row:
+        raise HTTPException(404, "المصدر غير موجود")
+    require_project(uid, row["project_id"])
+    DB.x("DELETE FROM relations WHERE source_id=?", (sid,))
+    DB.x("DELETE FROM sources WHERE id=?", (sid,))
+    return {"ok": True}
+
+@app.get("/api/destinations")
+async def api_destinations(request: Request):
+    uid = uid_from(request)
+    pid = request.query_params.get("project_id") or active_project_id(uid)
+    rows = DB.q("SELECT * FROM destinations WHERE project_id=? ORDER BY id DESC", (pid,)) if pid else []
+    return [dict(r) for r in rows]
+
+@app.post("/api/destinations")
+async def api_add_destination(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    pid = int(data.get("project_id") or active_project_id(uid) or 0)
+    if not pid:
+        raise HTTPException(400, "اختر مشروعًا")
+    require_project(uid, pid)
+    chat = str(data.get("chat_id", "")).strip()
+    if not chat:
+        raise HTTPException(400, "معرف الوجهة مطلوب")
+    did = DB.x("INSERT OR IGNORE INTO destinations(project_id,account_id,title,chat_id,username,caption_mode,caption_prefix,caption_suffix,template_id,daily_limit,min_interval,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (pid, data.get("account_id") or None, data.get("title") or chat, chat, chat.lstrip("@"), data.get("caption_mode", "keep"), data.get("caption_prefix", ""), data.get("caption_suffix", ""), data.get("template_id") or None, int(data.get("daily_limit") or 0), int(data.get("min_interval") or 0), now()))
+    return {"id": did}
+
+@app.post("/api/destinations/{did}/toggle")
+async def api_toggle_destination(did: int, request: Request):
+    uid = uid_from(request)
+    row = DB.q("SELECT * FROM destinations WHERE id=?", (did,), True)
+    if not row:
+        raise HTTPException(404, "الوجهة غير موجودة")
+    require_project(uid, row["project_id"])
+    new = "paused" if row["status"] == "active" else "active"
+    DB.x("UPDATE destinations SET status=? WHERE id=?", (new, did))
+    return {"status": new}
+
+@app.delete("/api/destinations/{did}")
+async def api_delete_destination(did: int, request: Request):
+    uid = uid_from(request)
+    row = DB.q("SELECT * FROM destinations WHERE id=?", (did,), True)
+    if not row:
+        raise HTTPException(404, "الوجهة غير موجودة")
+    require_project(uid, row["project_id"])
+    DB.x("DELETE FROM relations WHERE destination_id=?", (did,))
+    DB.x("DELETE FROM destinations WHERE id=?", (did,))
+    return {"ok": True}
+
+@app.get("/api/relations")
+async def api_relations(request: Request):
+    uid = uid_from(request)
+    pid = request.query_params.get("project_id") or active_project_id(uid)
+    rows = DB.q("SELECT r.*, s.title AS source_title, d.title AS destination_title, d.caption_mode, d.chat_id AS destination_chat FROM relations r JOIN sources s ON s.id=r.source_id JOIN destinations d ON d.id=r.destination_id WHERE r.project_id=? ORDER BY r.id DESC", (pid,)) if pid else []
+    return [dict(r) for r in rows]
+
+@app.post("/api/relations")
+async def api_add_relation(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    sid = int(data.get("source_id") or 0)
+    did = int(data.get("destination_id") or 0)
+    s = DB.q("SELECT * FROM sources WHERE id=?", (sid,), True)
+    d = DB.q("SELECT * FROM destinations WHERE id=?", (did,), True)
+    if not s or not d:
+        raise HTTPException(400, "المصدر أو الوجهة غير موجود")
+    require_project(uid, s["project_id"])
+    if s["project_id"] != d["project_id"]:
+        raise HTTPException(400, "المصدر والوجهة من مشروعين مختلفين")
+    rid = DB.x("INSERT OR IGNORE INTO relations(project_id,source_id,destination_id,template_id,allow_words,deny_words,media_types,priority,min_interval,dedup,enabled,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (s["project_id"], sid, did, data.get("template_id") or None, data.get("allow_words", ""), data.get("deny_words", ""), data.get("media_types", "all"), int(data.get("priority") or 0), int(data.get("min_interval") or 0), int(data.get("dedup", 1)), 1, now()))
+    return {"id": rid}
+
+@app.delete("/api/relations/{rid}")
+async def api_delete_relation(rid: int, request: Request):
+    uid = uid_from(request)
+    row = DB.q("SELECT * FROM relations WHERE id=?", (rid,), True)
+    if not row:
+        raise HTTPException(404, "العلاقة غير موجودة")
+    require_project(uid, row["project_id"])
+    DB.x("DELETE FROM relations WHERE id=?", (rid,))
+    return {"ok": True}
+
+@app.get("/api/templates")
+async def api_templates(request: Request):
+    uid = uid_from(request)
+    pid = request.query_params.get("project_id") or active_project_id(uid)
+    rows = DB.q("SELECT * FROM templates WHERE project_id=? ORDER BY id DESC", (pid,)) if pid else []
+    return [dict(r) for r in rows]
+
+@app.post("/api/templates")
+async def api_add_template(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    pid = int(data.get("project_id") or active_project_id(uid) or 0)
+    if not pid:
+        raise HTTPException(400, "اختر مشروعًا")
+    require_project(uid, pid)
+    tid = DB.x("INSERT INTO templates(project_id,name,body,created_at) VALUES(?,?,?,?)", (pid, data.get("name", "قالب"), data.get("body", ""), now()))
+    return {"id": tid}
+
+@app.get("/api/template_vars")
+async def api_tv_list(request: Request):
+    uid = uid_from(request)
+    pid = request.query_params.get("project_id") or active_project_id(uid)
+    return [dict(r) for r in DB.q("SELECT * FROM template_vars WHERE project_id=?", (pid,))] if pid else []
+
+@app.post("/api/template_vars")
+async def api_tv_add(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    pid = int(data.get("project_id") or active_project_id(uid) or 0)
+    if not pid:
+        raise HTTPException(400, "اختر مشروعًا")
+    require_project(uid, pid)
+    name = str(data.get("name", "")).strip().lstrip("#")
+    if not name:
+        raise HTTPException(400, "اسم المتغير مطلوب")
+    DB.x("INSERT OR REPLACE INTO template_vars(project_id,name,value) VALUES(?,?,?)", (pid, name, data.get("value", "")))
+    return {"ok": True}
+
+@app.delete("/api/template_vars/{vid}")
+async def api_tv_del(vid: int, request: Request):
+    uid = uid_from(request)
+    row = DB.q("SELECT * FROM template_vars WHERE id=?", (vid,), True)
+    if not row:
+        raise HTTPException(404, "غير موجود")
+    require_project(uid, row["project_id"])
+    DB.x("DELETE FROM template_vars WHERE id=?", (vid,))
+    return {"ok": True}
+
+@app.get("/api/rules")
+async def api_rules_list(request: Request):
+    uid = uid_from(request)
+    pid = active_project_id(uid)
+    return [dict(r) for r in DB.q("SELECT * FROM rules WHERE project_id=? ORDER BY id DESC", (pid,))] if pid else []
+
+@app.post("/api/rules")
+async def api_rules_add(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    pid = int(data.get("project_id") or active_project_id(uid) or 0)
+    if not pid:
+        raise HTTPException(400, "اختر مشروعًا")
+    require_project(uid, pid)
+    action = str(data.get("action", "")).lower()
+    if action not in ("include", "exclude", "review", "priority_high", "priority_low"):
+        raise HTTPException(400, "إجراء غير مدعوم")
+    cond = {"keywords": [w.strip() for w in str(data.get("keywords", "")).split(",") if w.strip()], "media_types": [w.strip() for w in str(data.get("media_types", "")).split(",") if w.strip()], "source_ids": [int(x) for x in data.get("source_ids", []) if str(x).isdigit()]}
+    rid = DB.x("INSERT INTO rules(project_id,name,conditions,action,enabled,created_at) VALUES(?,?,?,?,1,?)", (pid, data.get("name", "قاعدة"), jd(cond), action, now()))
+    return {"id": rid}
+
+@app.delete("/api/rules/{rid}")
+async def api_rules_del(rid: int, request: Request):
+    uid = uid_from(request)
+    row = DB.q("SELECT * FROM rules WHERE id=?", (rid,), True)
+    if not row:
+        raise HTTPException(404, "غير موجود")
+    require_project(uid, row["project_id"])
+    DB.x("DELETE FROM rules WHERE id=?", (rid,))
+    return {"ok": True}
+
+@app.get("/api/routing_rules")
+async def api_rr_list(request: Request):
+    uid = uid_from(request)
+    pid = active_project_id(uid)
+    rows = DB.q("SELECT rr.*, d.title AS destination_title FROM routing_rules rr LEFT JOIN destinations d ON d.id=rr.destination_id WHERE rr.project_id=? ORDER BY rr.priority DESC, rr.id DESC", (pid,)) if pid else []
+    return [dict(r) for r in rows]
+
+@app.post("/api/routing_rules")
+async def api_rr_add(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    pid = int(data.get("project_id") or active_project_id(uid) or 0)
+    did = int(data.get("destination_id") or 0)
+    if not pid or not did:
+        raise HTTPException(400, "المشروع والوجهة مطلوبان")
+    require_project(uid, pid)
+    d = DB.q("SELECT id FROM destinations WHERE id=? AND project_id=?", (did, pid), True)
+    if not d:
+        raise HTTPException(400, "الوجهة غير موجودة")
+    cond = {"keywords": [w.strip() for w in str(data.get("keywords", "")).split(",") if w.strip()], "subjects": [w.strip() for w in str(data.get("subjects", "")).split(",") if w.strip()], "media_types": [w.strip() for w in str(data.get("media_types", "")).split(",") if w.strip()]}
+    rid = DB.x("INSERT INTO routing_rules(project_id,name,conditions,destination_id,priority,enabled) VALUES(?,?,?,?,?,1)", (pid, data.get("name", "توجيه"), jd(cond), did, int(data.get("priority") or 0)))
+    return {"id": rid}
+
+@app.delete("/api/routing_rules/{rid}")
+async def api_rr_del(rid: int, request: Request):
+    uid = uid_from(request)
+    row = DB.q("SELECT * FROM routing_rules WHERE id=?", (rid,), True)
+    if not row:
+        raise HTTPException(404, "غير موجود")
+    require_project(uid, row["project_id"])
+    DB.x("DELETE FROM routing_rules WHERE id=?", (rid,))
+    return {"ok": True}
+
+@app.get("/api/queue")
+async def api_queue(request: Request):
+    uid = uid_from(request)
+    pid = active_project_id(uid)
+    rows = DB.q("SELECT t.*, c.text, c.file_path, d.title AS destination_title, d.chat_id FROM tasks t JOIN content c ON c.id=t.content_id JOIN destinations d ON d.id=t.destination_id WHERE t.project_id=? ORDER BY t.id DESC LIMIT 100", (pid,)) if pid else []
+    return [dict(r) for r in rows]
+
+@app.post("/api/tasks/{tid}/retry")
+async def api_retry_task(tid: int, request: Request):
+    uid = uid_from(request)
+    row = DB.q("SELECT t.*, p.user_id FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=?", (tid,), True)
+    if not row or (row["user_id"] != uid and not is_owner(uid)):
+        raise HTTPException(404, "المهمة غير موجودة")
+    DB.x("UPDATE tasks SET status='pending',attempts=0,scheduled_at=?,last_error=NULL,updated_at=? WHERE id=?", (ts(), now(), tid))
+    return {"ok": True}
+
+@app.post("/api/tasks/{tid}/approve")
+async def api_task_approve(tid: int, request: Request):
+    uid = uid_from(request)
+    row = DB.q("SELECT t.*, p.user_id FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=?", (tid,), True)
+    if not row or (row["user_id"] != uid and not is_owner(uid)):
+        raise HTTPException(404, "المهمة غير موجودة")
+    DB.x("UPDATE tasks SET status='pending',scheduled_at=?,updated_at=? WHERE id=?", (ts(), now(), tid))
+    return {"ok": True}
+
+@app.post("/api/tasks/{tid}/reject")
+async def api_task_reject(tid: int, request: Request):
+    uid = uid_from(request)
+    row = DB.q("SELECT t.*, p.user_id FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=?", (tid,), True)
+    if not row or (row["user_id"] != uid and not is_owner(uid)):
+        raise HTTPException(404, "المهمة غير موجودة")
+    DB.x("UPDATE tasks SET status='cancelled',last_error='rejected by user',updated_at=? WHERE id=?", (now(), tid))
+    return {"ok": True}
+
+@app.get("/api/published")
+async def api_published(request: Request):
+    uid = uid_from(request)
+    pid = active_project_id(uid)
+    rows = DB.q("SELECT p.*, d.title AS destination_title, c.text FROM published p JOIN destinations d ON d.id=p.destination_id JOIN content c ON c.id=p.content_id WHERE d.project_id=? ORDER BY p.id DESC LIMIT 100", (pid,)) if pid else []
+    return [dict(r) for r in rows]
+
+@app.get("/api/content")
+async def api_content(request: Request):
+    uid = uid_from(request)
+    pid = active_project_id(uid)
+    rows = DB.q("SELECT * FROM content WHERE project_id=? ORDER BY id DESC LIMIT 100", (pid,)) if pid else []
+    return [dict(r) for r in rows]
+
+@app.get("/api/schedules")
+async def api_schedules(request: Request):
+    uid = uid_from(request)
+    pid = active_project_id(uid)
+    rows = DB.q("SELECT sp.*, d.title AS destination_title FROM scheduled_posts sp JOIN destinations d ON d.id=sp.destination_id WHERE sp.project_id=? ORDER BY sp.id DESC LIMIT 100", (pid,)) if pid else []
+    return [dict(r) for r in rows]
+
+@app.post("/api/schedules")
+async def api_add_schedule(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    pid = int(data.get("project_id") or active_project_id(uid) or 0)
+    did = int(data.get("destination_id") or 0)
+    if not pid or not did:
+        raise HTTPException(400, "المشروع والوجهة مطلوبان")
+    require_project(uid, pid)
+    dest = DB.q("SELECT * FROM destinations WHERE id=? AND project_id=?", (did, pid), True)
+    if not dest:
+        raise HTTPException(400, "الوجهة غير موجودة")
+    minutes = int(data.get("minutes") or 1)
+    run_at = ts() + max(1, minutes) * 60
+    sid = DB.x("INSERT INTO scheduled_posts(project_id,destination_id,text,run_at,recurrence,interval_value,enabled,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)", (pid, did, data.get("text", ""), run_at, data.get("recurrence", "once"), int(data.get("interval_value") or 1), 1, uid, now()))
+    return {"id": sid, "run_at": run_at}
+
+@app.delete("/api/schedules/{sid}")
+async def api_cancel_schedule(sid: int, request: Request):
+    uid = uid_from(request)
+    row = DB.q("SELECT sp.*, p.user_id FROM scheduled_posts sp JOIN projects p ON p.id=sp.project_id WHERE sp.id=?", (sid,), True)
+    if not row or (row["user_id"] != uid and not is_owner(uid)):
+        raise HTTPException(404, "الموعد غير موجود")
+    DB.x("UPDATE scheduled_posts SET enabled=0 WHERE id=?", (sid,))
+    return {"ok": True}
+
+@app.get("/api/stats")
+async def api_stats(request: Request):
+    uid = uid_from(request)
+    pid = active_project_id(uid)
+    if not pid:
+        return {}
+    out = {}
+    for name, table in [("المصادر", "sources"), ("الوجهات", "destinations"), ("المحتوى", "content"), ("المهام", "tasks"), ("المنشور", "published")]:
+        out[name] = DB.q(f"SELECT COUNT(*) n FROM {table} WHERE project_id=?", (pid,), True)["n"]
+    out["حالات المهام"] = [dict(r) for r in DB.q("SELECT status,COUNT(*) n FROM tasks WHERE project_id=? GROUP BY status", (pid,))]
+    out["أكثر الوجهات"] = [dict(r) for r in DB.q("SELECT d.title,COUNT(*) n FROM published p JOIN destinations d ON d.id=p.destination_id WHERE d.project_id=? GROUP BY d.id ORDER BY n DESC LIMIT 10", (pid,))]
+    return out
+
+@app.get("/api/reports")
+async def api_reports(request: Request, days: int = 7):
+    uid = uid_from(request)
+    pid = active_project_id(uid)
+    if not pid:
+        return {"days": [], "top_sources": [], "top_destinations": []}
+    out = []
+    for i in range(days - 1, -1, -1):
+        day = (datetime.now(timezone.utc) - timedelta(days=i)).strftime("%Y-%m-%d")
+        start, end = day + "T00:00:00", day + "T23:59:59"
+        out.append({"day": day, "content": DB.q("SELECT COUNT(*) n FROM content WHERE project_id=? AND created_at>=? AND created_at<=?", (pid, start, end), True)["n"], "published": DB.q("SELECT COUNT(*) n FROM published p JOIN destinations d ON d.id=p.destination_id WHERE d.project_id=? AND p.published_at>=? AND p.published_at<=?", (pid, start, end), True)["n"], "failed": DB.q("SELECT COUNT(*) n FROM tasks WHERE project_id=? AND status='failed' AND updated_at>=? AND updated_at<=?", (pid, start, end), True)["n"]})
+    top_src = [dict(r) for r in DB.q("SELECT s.title, COUNT(c.id) n FROM content c JOIN sources s ON s.id=c.source_id WHERE c.project_id=? GROUP BY s.id ORDER BY n DESC LIMIT 5", (pid,))]
+    top_dst = [dict(r) for r in DB.q("SELECT d.title, COUNT(p.id) n FROM published p JOIN destinations d ON d.id=p.destination_id WHERE d.project_id=? GROUP BY d.id ORDER BY n DESC LIMIT 5", (pid,))]
+    return {"days": out, "top_sources": top_src, "top_destinations": top_dst}
+
+@app.get("/api/health")
+async def api_health(request: Request):
+    uid_from(request)
+    return {"ok": True, "db": DB_PATH.exists(), "tasks_pending": DB.q("SELECT COUNT(*) n FROM tasks WHERE status IN ('pending','retry')", (), True)["n"], "tasks_review": DB.q("SELECT COUNT(*) n FROM tasks WHERE status='review'", (), True)["n"], "tasks_failed": DB.q("SELECT COUNT(*) n FROM tasks WHERE status='failed'", (), True)["n"], "accounts_active": DB.q("SELECT COUNT(*) n FROM telegram_accounts WHERE status='active'", (), True)["n"]}
+
+@app.get("/api/backups")
+async def api_backups(request: Request):
+    uid_from(request)
+    return [dict(r) for r in DB.q("SELECT * FROM backups ORDER BY id DESC LIMIT 30")]
+
+@app.post("/api/backups")
+async def api_backup_create(request: Request):
+    uid = uid_from(request)
+    target = BACKUPS / f"publisher_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}.sqlite3"
+    with DB.conn() as src, sqlite3.connect(target) as dst:
+        src.backup(dst)
+    bid = DB.x("INSERT INTO backups(path,size,created_by,created_at) VALUES(?,?,?,?)", (str(target), target.stat().st_size, uid, now()))
+    return {"id": bid, "path": str(target)}
+
+@app.get("/api/backups/{bid}/download")
+async def api_backup_download(bid: int, request: Request):
+    uid_from(request)
+    row = DB.q("SELECT * FROM backups WHERE id=?", (bid,), True)
+    if not row or not Path(row["path"]).exists():
+        raise HTTPException(404, "النسخة غير موجودة")
+    return FileResponse(row["path"], filename=Path(row["path"]).name)
+
+@app.get("/api/ai/usage")
+async def api_ai_usage(request: Request):
+    uid = uid_from(request)
+    rows = DB.q("SELECT substr(created_at,1,10) day, COUNT(*) calls, COALESCE(SUM(tokens),0) tokens FROM ai_usage WHERE user_id=? GROUP BY day ORDER BY day DESC LIMIT 30", (uid,))
+    return [dict(r) for r in rows]
+
+@app.get("/api/notifications")
+async def api_notifications(request: Request):
+    uid = uid_from(request)
+    rows = DB.q("SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50", (uid,))
+    return [dict(r) for r in rows]
+
+@app.post("/api/notifications/read")
+async def api_read_notifications(request: Request):
+    uid = uid_from(request)
+    DB.x("UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL", (now(), uid))
+    return {"ok": True}
+
+@app.get("/api/settings")
+async def api_get_settings(request: Request):
+    uid = uid_from(request)
+    keys = ["ai_provider", "ai_model", "gemini_api_key", "openai_api_key", "ai_base_url", "ai_enabled"]
+    out = {k: get_setting(uid, k, "") for k in keys}
+    out["active_project"] = active_project_id(uid)
+    out["subscription"] = dict(active_subscription(uid)) if active_subscription(uid) else None
+    out["owner"] = is_owner(uid)
+    return out
+
+@app.post("/api/settings")
+async def api_save_settings(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    for k in ["ai_provider", "ai_model", "gemini_api_key", "openai_api_key", "ai_base_url", "ai_enabled"]:
+        if k in data:
+            set_setting(uid, k, data[k])
+    return {"ok": True}
+
+@app.post("/api/activate")
+async def api_activate(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    try:
+        redeem_code(uid, str(data.get("code", "")))
+        return {"ok": True}
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+@app.post("/api/ai/ask")
+async def api_ai_ask(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    answer = await asyncio.to_thread(ai_complete, str(data.get("prompt", "")), "أنت مساعد عربي دقيق.", uid)
+    return {"answer": answer}
+
+@app.post("/api/ai/classify")
+async def api_ai_classify(request: Request):
+    uid = uid_from(request)
+    data = await body(request)
+    text = str(data.get("text", ""))
+    prompt = "استخرج JSON فقط بالمفاتيح title,subject,grade,term,summary من النص التالي:\n" + text[:8000]
+    answer = await asyncio.to_thread(ai_complete, prompt, "أعد JSON فقط بدون أي نص إضافي.", uid)
+    meta = {}
+    try:
+        meta = json.loads(re.sub(r"^```(?:json)?|```$", "", answer.strip(), flags=re.I | re.M))
+    except Exception:
+        meta = {"title": extract_title(text), "subject": detect_subject(text), "summary": text[:300]}
+    return {"metadata": meta}
+
+@app.get("/api/owner/overview")
+async def api_owner_overview(request: Request):
+    uid = uid_from(request)
+    require_owner(uid)
+    return {"users": DB.q("SELECT COUNT(*) n FROM users", (), True)["n"], "active_users": DB.q("SELECT COUNT(*) n FROM users WHERE status='active'", (), True)["n"], "projects": DB.q("SELECT COUNT(*) n FROM projects", (), True)["n"], "sources": DB.q("SELECT COUNT(*) n FROM sources", (), True)["n"], "destinations": DB.q("SELECT COUNT(*) n FROM destinations", (), True)["n"], "tasks": DB.q("SELECT COUNT(*) n FROM tasks", (), True)["n"], "ai_today": DB.q("SELECT COALESCE(SUM(tokens),0) n FROM ai_usage WHERE created_at>=?", ((datetime.now(timezone.utc) - timedelta(days=1)).isoformat(),), True)["n"], "price": get_setting(0, "price", "50"), "maintenance": get_setting(0, "maintenance_mode", "off"), "subscription_required": get_setting(0, "subscription_required", "0")}
+
+@app.get("/api/owner/users")
+async def api_owner_users(request: Request):
+    uid = uid_from(request)
+    require_owner(uid)
+    return [dict(r) for r in DB.q("SELECT * FROM users ORDER BY created_at DESC LIMIT 200")]
+
+@app.post("/api/owner/users/{target}/status")
+async def api_owner_user_status(target: int, request: Request):
+    uid = uid_from(request)
+    require_owner(uid)
+    data = await body(request)
+    status = data.get("status", "active")
+    if status not in ("active", "paused", "banned"):
+        raise HTTPException(400, "حالة غير صالحة")
+    DB.x("UPDATE users SET status=? WHERE id=?", (status, target))
+    notify(target, "account_status", f"حالة حسابك: {status}")
+    return {"ok": True}
+
+@app.get("/api/owner/codes")
+async def api_owner_codes(request: Request):
+    uid = uid_from(request)
+    require_owner(uid)
+    return [dict(r) for r in DB.q("SELECT * FROM activation_codes ORDER BY created_at DESC LIMIT 100")]
+
+@app.post("/api/owner/codes")
+async def api_owner_create_code(request: Request):
+    uid = uid_from(request)
+    require_owner(uid)
+    data = await body(request)
+    uses = max(1, int(data.get("uses") or 1))
+    days = max(1, int(data.get("days") or 30))
+    package = data.get("package", "pro")
+    code = "PP-" + uuid.uuid4().hex[:10].upper()
+    expires = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
+    DB.x("INSERT INTO activation_codes(code,package,max_uses,used_count,expires_at,features,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)", (code, package, uses, 0, expires, jd(data.get("features", {})), uid, now()))
+    return {"code": code, "expires_at": expires}
+
+@app.post("/api/owner/subscriptions")
+async def api_owner_subscription(request: Request):
+    uid = uid_from(request)
+    require_owner(uid)
+    data = await body(request)
+    target = int(data.get("user_id") or 0)
+    days = max(1, int(data.get("days") or 30))
+    if not target:
+        raise HTTPException(400, "user_id مطلوب")
+    expires = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
+    DB.x("INSERT INTO subscriptions(user_id,package,status,starts_at,expires_at,price,created_at) VALUES(?,?,?,?,?,?,?)", (target, data.get("package", "pro"), "active", now(), expires, int(get_setting(0, "price", "50")), now()))
+    notify(target, "subscription", f"تم تمديد اشتراكك {days} يوم")
+    return {"ok": True}
+
+@app.get("/api/owner/admins")
+async def api_admins_list(request: Request):
+    uid = uid_from(request)
+    require_owner(uid)
+    return [dict(r) for r in DB.q("SELECT a.*, u.username FROM admins a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.created_at DESC")]
+
+@app.post("/api/owner/admins")
+async def api_owner_admin(request: Request):
+    uid = uid_from(request)
+    require_owner(uid)
+    data = await body(request)
+    target = int(data.get("user_id") or 0)
+    if not target:
+        raise HTTPException(400, "user_id مطلوب")
+    DB.x("INSERT OR REPLACE INTO admins(user_id,permissions,granted_by,created_at) VALUES(?,?,?,?)", (target, jd(data.get("permissions", {})), uid, now()))
+    DB.x("UPDATE users SET role='admin' WHERE id=?", (target,))
+    return {"ok": True}
+
+@app.delete("/api/owner/admins/{target}")
+async def api_admins_del(target: int, request: Request):
+    uid = uid_from(request)
+    require_owner(uid)
+    DB.x("DELETE FROM admins WHERE user_id=?", (target,))
+    DB.x("UPDATE users SET role='user' WHERE id=? AND role='admin'", (target,))
+    return {"ok": True}
+
+@app.post("/api/owner/maintenance")
+async def api_owner_maintenance(request: Request):
+    uid = uid_from(request)
+    require_owner(uid)
+    data = await body(request)
+    set_setting(0, "maintenance_mode", "on" if data.get("on") else "off")
+    return {"ok": True}
+
+@app.post("/api/owner/broadcast")
+async def api_owner_broadcast(request: Request):
+    uid = uid_from(request)
+    require_owner(uid)
+    data = await body(request)
+    message = str(data.get("message", ""))
+    target = data.get("user_id")
+    if target:
+        notify(int(target), "broadcast", message)
+    else:
+        for u in DB.q("SELECT id FROM users"):
+            notify(u["id"], "broadcast", message)
+    return {"ok": True}
+
+else:
+    app = None
