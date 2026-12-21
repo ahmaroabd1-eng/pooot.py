@@ -1652,3 +1652,158 @@ async def api_owner_broadcast(request: Request):
 
 else:
     app = None
+HTML = """<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Publisher Pro Ultimate</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--text:#e8e8e8;--muted:#9aa0a6;--accent:#4f8cff;--border:#2a2f3a;--danger:#ff5c5c;--ok:#3ddc84}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Tahoma,sans-serif}
+#app{display:flex;min-height:100vh}aside{width:230px;background:#12151b;border-left:1px solid var(--border);padding:12px;position:sticky;top:0;height:100vh;overflow:auto}
+aside h1{font-size:16px;margin:4px 0 14px;color:var(--accent)}.nav{display:block;width:100%;text-align:right;background:transparent;border:0;color:var(--muted);padding:9px 10px;border-radius:8px;cursor:pointer;margin:2px 0}
+.nav:hover,.nav.active{background:#1f2430;color:var(--text)}main{flex:1;padding:16px;max-width:calc(100% - 230px)}
+header{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat{padding:12px;border-radius:10px;background:#151922;border:1px solid var(--border)}
+.stat b{display:block;font-size:22px;margin-top:6px;color:var(--accent)}input,select,textarea,button{font:inherit}
+input,select,textarea{width:100%;background:#0d1015;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:9px;margin:4px 0}
+textarea{min-height:80px}button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 12px;cursor:pointer;margin:4px 2px}
+button.sec{background:#2a2f3a}button.danger{background:var(--danger)}button.ok{background:var(--ok);color:#08110b}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1;min-width:150px}.item{border-bottom:1px solid var(--border);padding:8px 0}
+.muted{color:var(--muted);font-size:13px}.tag{display:inline-block;background:#222938;color:#b9c6e6;padding:2px 8px;border-radius:999px;font-size:12px;margin:2px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px;border-bottom:1px solid var(--border);text-align:right}
+@media(max-width:800px){#app{display:block}aside{width:100%;height:auto;position:static;display:flex;flex-wrap:wrap;gap:4px}aside h1{width:100%}.nav{width:auto;display:inline-block}main{max-width:100%}}
+</style>
+</head>
+<body>
+<div id="app">
+<aside>
+<h1>Publisher Pro Ultimate</h1>
+<button class="nav" onclick="go('dashboard')">لوحة المعلومات</button>
+<button class="nav" onclick="go('accounts')">حسابات Telegram</button>
+<button class="nav" onclick="go('projects')">المشاريع</button>
+<button class="nav" onclick="go('sources')">المصادر</button>
+<button class="nav" onclick="go('destinations')">الوجهات</button>
+<button class="nav" onclick="go('relations')">ربط المصادر بالوجهات</button>
+<button class="nav" onclick="go('templates')">القوالب</button>
+<button class="nav" onclick="go('rules')">قواعد المعالجة</button>
+<button class="nav" onclick="go('routing')">التوجيه الذكي</button>
+<button class="nav" onclick="go('queue')">قائمة الانتظار</button>
+<button class="nav" onclick="go('schedules')">الجدولة</button>
+<button class="nav" onclick="go('published')">سجل المنشورات</button>
+<button class="nav" onclick="go('content')">المحتوى المحفوظ</button>
+<button class="nav" onclick="go('reports')">التقارير</button>
+<button class="nav" onclick="go('stats')">الإحصائيات</button>
+<button class="nav" onclick="go('notifications')">الإشعارات</button>
+<button class="nav" onclick="go('backups')">النسخ الاحتياطية</button>
+<button class="nav" onclick="go('ai')">الذكاء الاصطناعي</button>
+<button class="nav" onclick="go('settings')">الإعدادات</button>
+<button class="nav" onclick="go('owner')">لوحة المالك</button>
+</aside>
+<main>
+<header>
+<div><b>Publisher Pro Ultimate</b><div class="muted" id="who"></div></div>
+<div class="row" style="max-width:360px"><input id="uidbox" placeholder="User ID" value="__OWNER__" onchange="setUid(this.value)"><button class="sec" onclick="setUid(document.getElementById('uidbox').value)">تغيير</button></div>
+</header>
+<div id="view"></div>
+</main>
+</div>
+<script>
+const DEFAULT_UID='__OWNER__';
+let state={uid:localStorage.getItem('pp_uid')||DEFAULT_UID,tab:'dashboard'};
+document.getElementById('uidbox').value=state.uid;
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function setUid(v){state.uid=String(v||DEFAULT_UID);localStorage.setItem('pp_uid',state.uid);document.getElementById('uidbox').value=state.uid;go(state.tab)}
+async function api(path,method='GET',data=null){const opt={method,headers:{'X-User-Id':state.uid}};if(data){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(data)}const r=await fetch(path,opt);let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.detail||j.message||('HTTP '+r.status));return j}
+function view(html){document.getElementById('view').innerHTML=html}
+function go(tab){state.tab=tab;document.querySelectorAll('.nav').forEach(b=>b.classList.remove('active'));view('<div class="card">جارٍ التحميل...</div>');(renders[tab]||renders.dashboard)()}
+const renders={};
+renders.dashboard=async()=>{try{const d=await api('/api/dashboard');const s=d.stats;view(`<div class="card"><h3>لوحة المعلومات</h3><div class="grid">${Object.entries(s).map(([k,v])=>`<div class="stat"><span class="muted">${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div></div><div class="card"><h3>آخر النشاطات</h3>${d.recent.map(r=>`<div class="item">${esc(r.created_at)} — ${esc(r.action)} <span class="muted">${esc(r.details)}</span></div>`).join('')||'<span class="muted">لا يوجد</span>'}</div>`)}catch(e){view('<div class="card">'+esc(e.message)+'</div>')}};
+renders.accounts=async()=>{const rows=await api('/api/accounts');view(`<div class="card"><h3>إضافة حساب Telegram</h3><div class="row"><input id="acc_phone" placeholder="رقم الهاتف +20..."><input id="acc_api_id" placeholder="API ID"><input id="acc_hash" placeholder="API Hash"></div><button onclick="addAccount()">إضافة</button></div><div class="card"><h3>الحسابات</h3>${rows.map(a=>`<div class="item"><b>#${a.id}</b> ${esc(a.label||a.phone)} <span class="tag">${esc(a.status)}</span><div>${a.status==='code_sent'?`<input id="code_${a.id}" placeholder="كود التحقق"><input id="pass_${a.id}" placeholder="كلمة مرور 2FA اختياري"><button onclick="verifyAccount(${a.id})">تحقق</button>`:''}<button onclick="sendCode(${a.id})">إرسال كود</button><button onclick="showDialogs(${a.id})">القنوات</button><button class="danger" onclick="logoutAccount(${a.id})">فصل</button></div><div id="dlg_${a.id}" class="muted"></div></div>`).join('')||'<span class="muted">لا توجد حسابات</span>'}</div>`)}
+async function addAccount(){try{await api('/api/accounts','POST',{phone:document.getElementById('acc_phone').value,api_id:document.getElementById('acc_api_id').value,api_hash:document.getElementById('acc_hash').value});go('accounts')}catch(e){alert(e.message)}}
+async function sendCode(id){try{await api(`/api/accounts/${id}/send_code`,'POST',{});alert('تم إرسال الكود');go('accounts')}catch(e){alert(e.message)}}
+async function verifyAccount(id){try{await api(`/api/accounts/${id}/verify`,'POST',{code:document.getElementById('code_'+id).value,password:document.getElementById('pass_'+id).value});alert('تم الربط');go('accounts')}catch(e){alert(e.message)}}
+async function logoutAccount(id){if(!confirm('فصل الحساب؟'))return;try{await api(`/api/accounts/${id}/logout`,'POST',{});go('accounts')}catch(e){alert(e.message)}}
+async function showDialogs(id){try{const d=await api(`/api/accounts/${id}/dialogs`);document.getElementById('dlg_'+id).innerHTML=d.map(x=>`<span class="tag">${esc(x.title)} | ${esc(x.username||x.id)} | ${esc(x.type)}</span>`).join('')}catch(e){alert(e.message)}}
+renders.projects=async()=>{const rows=await api('/api/projects');view(`<div class="card"><h3>مشروع جديد</h3><input id="p_name" placeholder="اسم المشروع"><textarea id="p_desc" placeholder="وصف"></textarea><button onclick="addProject()">إنشاء</button></div><div class="card"><h3>المشاريع</h3>${rows.map(p=>`<div class="item"><b>#${p.id}</b> ${esc(p.name)} <span class="tag">${esc(p.status)}</span> <button class="sec" onclick="selectProject(${p.id})">تحديد</button></div>`).join('')||'<span class="muted">لا توجد</span>'}</div>`)}
+async function addProject(){try{await api('/api/projects','POST',{name:document.getElementById('p_name').value,description:document.getElementById('p_desc').value});go('projects')}catch(e){alert(e.message)}}
+async function selectProject(id){try{await api(`/api/projects/${id}/select`,'POST',{});alert('تم التحديد');go('projects')}catch(e){alert(e.message)}}
+renders.sources=async()=>{const [rows,projects,accounts]=await Promise.all([api('/api/sources'),api('/api/projects'),api('/api/accounts')]);view(`<div class="card"><h3>إضافة مصدر</h3><div class="row"><select id="s_project">${projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select><select id="s_account"><option value="">حساب المشروع</option>${accounts.filter(a=>a.status==='active').map(a=>`<option value="${a.id}">${esc(a.label||a.phone)}</option>`).join('')}</select></div><div class="row"><input id="s_chat" placeholder="@channel أو -100..."><input id="s_title" placeholder="الاسم"><input id="s_cat" placeholder="التصنيف"></div><button onclick="addSource()">إضافة</button></div><div class="card"><h3>المصادر</h3>${rows.map(s=>`<div class="item"><b>#${s.id}</b> ${esc(s.title)} — ${esc(s.chat_id)} <span class="tag">${esc(s.status)}</span> <button onclick="toggleSource(${s.id})">تبديل</button><button class="danger" onclick="delSource(${s.id})">حذف</button></div>`).join('')||'<span class="muted">لا توجد</span>'}</div>`)}
+async function addSource(){try{await api('/api/sources','POST',{project_id:document.getElementById('s_project').value,account_id:document.getElementById('s_account').value||null,chat_id:document.getElementById('s_chat').value,title:document.getElementById('s_title').value,category:document.getElementById('s_cat').value});go('sources')}catch(e){alert(e.message)}}
+async function toggleSource(id){try{await api(`/api/sources/${id}/toggle`,'POST',{});go('sources')}catch(e){alert(e.message)}}
+async function delSource(id){if(!confirm('حذف المصدر؟'))return;try{await api(`/api/sources/${id}`,'DELETE');go('sources')}catch(e){alert(e.message)}}
+renders.destinations=async()=>{const [rows,projects,accounts,templates]=await Promise.all([api('/api/destinations'),api('/api/projects'),api('/api/accounts'),api('/api/templates')]);view(`<div class="card"><h3>إضافة وجهة</h3><div class="row"><select id="d_project">${projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select><select id="d_account"><option value="">حساب المشروع</option>${accounts.filter(a=>a.status==='active').map(a=>`<option value="${a.id}">${esc(a.label||a.phone)}</option>`).join('')}</select></div><div class="row"><input id="d_chat" placeholder="@channel أو -100..."><input id="d_title" placeholder="الاسم"><select id="d_mode"><option value="keep">الاحتفاظ + نص</option><option value="replace">استبدال القالب</option><option value="media">وسائط فقط</option><option value="edit">تعديل</option></select></div><div class="row"><input id="d_prefix" placeholder="نص قبل"><input id="d_suffix" placeholder="نص بعد"><select id="d_tpl"><option value="">بدون قالب</option>${templates.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div><button onclick="addDest()">إضافة</button></div><div class="card"><h3>الوجهات</h3>${rows.map(d=>`<div class="item"><b>#${d.id}</b> ${esc(d.title)} — ${esc(d.chat_id)} <span class="tag">${esc(d.caption_mode)}</span> <button onclick="toggleDest(${d.id})">تبديل</button><button class="danger" onclick="delDest(${d.id})">حذف</button></div>`).join('')||'<span class="muted">لا توجد</span>'}</div>`)}
+async function addDest(){try{await api('/api/destinations','POST',{project_id:document.getElementById('d_project').value,account_id:document.getElementById('d_account').value||null,chat_id:document.getElementById('d_chat').value,title:document.getElementById('d_title').value,caption_mode:document.getElementById('d_mode').value,caption_prefix:document.getElementById('d_prefix').value,caption_suffix:document.getElementById('d_suffix').value,template_id:document.getElementById('d_tpl').value||null});go('destinations')}catch(e){alert(e.message)}}
+async function toggleDest(id){try{await api(`/api/destinations/${id}/toggle`,'POST',{});go('destinations')}catch(e){alert(e.message)}}
+async function delDest(id){if(!confirm('حذف الوجهة؟'))return;try{await api(`/api/destinations/${id}`,'DELETE');go('destinations')}catch(e){alert(e.message)}}
+renders.relations=async()=>{const [rows,sources,dests,templates]=await Promise.all([api('/api/relations'),api('/api/sources'),api('/api/destinations'),api('/api/templates')]);view(`<div class="card"><h3>ربط مصدر بوجهة</h3><div class="row"><select id="r_source">${sources.map(s=>`<option value="${s.id}">${esc(s.title)}</option>`).join('')}</select><select id="r_dest">${dests.map(d=>`<option value="${d.id}">${esc(d.title)}</option>`).join('')}</select><select id="r_tpl"><option value="">قالب الوجهة</option>${templates.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div><div class="row"><input id="r_allow" placeholder="كلمات مسموحة بفاصلة"><input id="r_deny" placeholder="كلمات ممنوعة بفاصلة"><input id="r_media" value="all" placeholder="all أو photo,video"></div><button onclick="addRelation()">ربط</button></div><div class="card"><h3>العلاقات</h3>${rows.map(r=>`<div class="item"><b>#${r.id}</b> ${esc(r.source_title)} ← ${esc(r.destination_title)} <span class="tag">${esc(r.caption_mode)}</span> <button class="danger" onclick="delRelation(${r.id})">حذف</button></div>`).join('')||'<span class="muted">لا توجد</span>'}</div>`)}
+async function addRelation(){try{await api('/api/relations','POST',{source_id:document.getElementById('r_source').value,destination_id:document.getElementById('r_dest').value,template_id:document.getElementById('r_tpl').value||null,allow_words:document.getElementById('r_allow').value,deny_words:document.getElementById('r_deny').value,media_types:document.getElementById('r_media').value});go('relations')}catch(e){alert(e.message)}}
+async function delRelation(id){if(!confirm('حذف الربط؟'))return;try{await api(`/api/relations/${id}`,'DELETE');go('relations')}catch(e){alert(e.message)}}
+renders.templates=async()=>{const rows=await api('/api/templates');view(`<div class="card"><h3>قالب جديد</h3><input id="t_name" placeholder="الاسم"><textarea id="t_body" placeholder="📚 #العنوان&#10;المادة: #المادة"></textarea><button onclick="addTemplate()">حفظ</button></div><div class="card"><h3>القوالب</h3>${rows.map(t=>`<div class="item"><b>#${t.id}</b> ${esc(t.name)}<div class="muted">${esc(t.body)}</div></div>`).join('')||'<span class="muted">لا توجد</span>'}</div>`)}
+async function addTemplate(){try{await api('/api/templates','POST',{name:document.getElementById('t_name').value,body:document.getElementById('t_body').value});go('templates')}catch(e){alert(e.message)}}
+renders.rules=async()=>{const rows=await api('/api/rules');view(`<div class="card"><h3>قاعدة جديدة</h3><div class="row"><input id="rl_name" placeholder="الاسم"><input id="rl_kw" placeholder="كلمات بفاصلة"><select id="rl_act"><option value="review">مراجعة</option><option value="exclude">استبعاد</option><option value="priority_high">أولوية عالية</option><option value="priority_low">أولوية منخفضة</option></select></div><button onclick="addRule()">إضافة</button></div><div class="card"><h3>القواعد</h3>${rows.map(r=>`<div class="item"><b>#${r.id}</b> ${esc(r.name)} — <span class="tag">${esc(r.action)}</span> <span class="muted">${esc(r.conditions)}</span> <button class="danger" onclick="delRule(${r.id})">حذف</button></div>`).join('')||'<span class="muted">لا توجد</span>'}</div>`)}
+async function addRule(){try{await api('/api/rules','POST',{name:document.getElementById('rl_name').value,keywords:document.getElementById('rl_kw').value,action:document.getElementById('rl_act').value});go('rules')}catch(e){alert(e.message)}}
+async function delRule(id){if(!confirm('حذف القاعدة؟'))return;try{await api(`/api/rules/${id}`,'DELETE');go('rules')}catch(e){alert(e.message)}}
+renders.routing=async()=>{const [rows,dests]=await Promise.all([api('/api/routing_rules'),api('/api/destinations')]);view(`<div class="card"><h3>قاعدة توجيه</h3><input id="rr_name" placeholder="الاسم"><div class="row"><input id="rr_kw" placeholder="كلمات بفاصلة"><input id="rr_subj" placeholder="مواد بفاصلة"><select id="rr_dest">${dests.map(d=>`<option value="${d.id}">${esc(d.title)}</option>`).join('')}</select></div><button onclick="addRoute()">إضافة</button></div><div class="card"><h3>قواعد التوجيه</h3>${rows.map(r=>`<div class="item"><b>#${r.id}</b> ${esc(r.name)} → ${esc(r.destination_title||'—')} <span class="muted">${esc(r.conditions)}</span> <button class="danger" onclick="delRoute(${r.id})">حذف</button></div>`).join('')||'<span class="muted">لا توجد</span>'}</div>`)}
+async function addRoute(){try{await api('/api/routing_rules','POST',{name:document.getElementById('rr_name').value,keywords:document.getElementById('rr_kw').value,subjects:document.getElementById('rr_subj').value,destination_id:document.getElementById('rr_dest').value});go('routing')}catch(e){alert(e.message)}}
+async function delRoute(id){if(!confirm('حذف قاعدة التوجيه؟'))return;try{await api(`/api/routing_rules/${id}`,'DELETE');go('routing')}catch(e){alert(e.message)}}
+renders.queue=async()=>{const rows=await api('/api/queue');view(`<div class="card"><h3>قائمة الانتظار</h3>${rows.map(t=>`<div class="item"><b>#${t.id}</b> ${esc(t.destination_title)} — <span class="tag">${esc(t.status)}</span> <span class="muted">${esc((t.text||'').slice(0,80))}</span> ${t.last_error?`<div class="muted">${esc(t.last_error)}</div>`:''}<button class="sec" onclick="retryTask(${t.id})">إعادة</button>${t.status==='review'?`<button class="ok" onclick="approveTask(${t.id})">قبول</button><button class="danger" onclick="rejectTask(${t.id})">رفض</button>`:''}</div>`).join('')||'<span class="muted">فارغ</span>'}</div>`)}
+async function retryTask(id){try{await api(`/api/tasks/${id}/retry`,'POST',{});go('queue')}catch(e){alert(e.message)}}
+async function approveTask(id){try{await api(`/api/tasks/${id}/approve`,'POST',{});go('queue')}catch(e){alert(e.message)}}
+async function rejectTask(id){try{await api(`/api/tasks/${id}/reject`,'POST',{});go('queue')}catch(e){alert(e.message)}}
+renders.schedules=async()=>{const [rows,dests]=await Promise.all([api('/api/schedules'),api('/api/destinations')]);view(`<div class="card"><h3>جدولة نشر</h3><div class="row"><select id="sc_dest">${dests.map(d=>`<option value="${d.id}">${esc(d.title)}</option>`).join('')}</select><input id="sc_min" type="number" value="10" placeholder="بعد كم دقيقة"></div><textarea id="sc_text" placeholder="نص المنشور"></textarea><button onclick="addSchedule()">جدولة</button></div><div class="card"><h3>المواعيد</h3>${rows.map(s=>`<div class="item"><b>#${s.id}</b> ${esc(s.destination_title)} — ${new Date(s.run_at*1000).toLocaleString('ar-EG')} <span class="tag">${esc(s.recurrence)}</span> <button class="danger" onclick="cancelSchedule(${s.id})">إلغاء</button></div>`).join('')||'<span class="muted">لا توجد</span>'}</div>`)}
+async function addSchedule(){try{await api('/api/schedules','POST',{destination_id:document.getElementById('sc_dest').value,minutes:document.getElementById('sc_min').value,text:document.getElementById('sc_text').value});go('schedules')}catch(e){alert(e.message)}}
+async function cancelSchedule(id){if(!confirm('إلغاء الموعد؟'))return;try{await api(`/api/schedules/${id}`,'DELETE');go('schedules')}catch(e){alert(e.message)}}
+renders.published=async()=>{const rows=await api('/api/published');view(`<div class="card"><h3>سجل المنشورات</h3>${rows.map(p=>`<div class="item"><b>#${p.id}</b> ${esc(p.destination_title)} — ${esc(p.published_at)} <span class="muted">${esc((p.text||'').slice(0,90))}</span></div>`).join('')||'<span class="muted">لا يوجد</span>'}</div>`)}
+renders.content=async()=>{const rows=await api('/api/content');view(`<div class="card"><h3>المحتوى المحفوظ</h3>${rows.map(c=>`<div class="item"><b>#${c.id}</b> [${esc(c.media_type)}] <span class="muted">${esc((c.text||'').slice(0,120))}</span><div class="muted">${esc(c.created_at)}</div></div>`).join('')||'<span class="muted">فارغ</span>'}</div>`)}
+renders.reports=async()=>{const d=await api('/api/reports?days=7');view(`<div class="card"><h3>تقارير 7 أيام</h3><table><tr><th>اليوم</th><th>محتوى</th><th>منشور</th><th>فشل</th></tr>${d.days.map(x=>`<tr><td>${x.day}</td><td>${x.content}</td><td>${x.published}</td><td>${x.failed}</td></tr>`).join('')}</table></div><div class="card"><h3>أكثر المصادر</h3>${d.top_sources.map(s=>`<div class="item">${esc(s.title)} — ${s.n}</div>`).join('')||'<span class="muted">—</span>'}</div><div class="card"><h3>أكثر الوجهات</h3>${d.top_destinations.map(s=>`<div class="item">${esc(s.title)} — ${s.n}</div>`).join('')||'<span class="muted">—</span>'}</div>`)}
+renders.stats=async()=>{const d=await api('/api/stats');view(`<div class="card"><h3>الإحصائيات</h3><pre style="white-space:pre-wrap">${esc(JSON.stringify(d,null,2))}</pre></div>`)}
+renders.notifications=async()=>{const rows=await api('/api/notifications');view(`<div class="card"><h3>الإشعارات</h3><button class="sec" onclick="readNotifications()">تعليم الكل كمقروء</button>${rows.map(n=>`<div class="item"><b>${esc(n.kind)}</b> — ${esc(n.message)} <span class="muted">${esc(n.created_at)}</span></div>`).join('')||'<span class="muted">لا توجد</span>'}</div>`)}
+async function readNotifications(){try{await api('/api/notifications/read','POST',{});go('notifications')}catch(e){alert(e.message)}}
+renders.backups=async()=>{const rows=await api('/api/backups');view(`<div class="card"><h3>النسخ الاحتياطية</h3><button onclick="makeBackup()">إنشاء نسخة</button>${rows.map(b=>`<div class="item"><b>#${b.id}</b> ${esc(b.created_at)} — ${b.size} <a style="color:var(--accent)" href="/api/backups/${b.id}/download?uid=${state.uid}">تحميل</a></div>`).join('')||'<span class="muted">لا توجد</span>'}</div>`)}
+async function makeBackup(){try{await api('/api/backups','POST',{});go('backups')}catch(e){alert(e.message)}}
+renders.ai=async()=>{const rows=await api('/api/ai/usage');view(`<div class="card"><h3>اسأل الذكاء الاصطناعي</h3><textarea id="ai_q" placeholder="اكتب سؤالك"></textarea><button onclick="askAI()">إرسال</button><div id="ai_a" class="muted"></div></div><div class="card"><h3>الاستهلاك</h3>${rows.map(r=>`<div class="item">${r.day} — ${r.calls} طلب — ${r.tokens} توكن</div>`).join('')||'<span class="muted">لا يوجد</span>'}</div>`)}
+async function askAI(){try{const r=await api('/api/ai/ask','POST',{prompt:document.getElementById('ai_q').value});document.getElementById('ai_a').textContent=r.answer||'لا رد'}catch(e){alert(e.message)}}
+renders.settings=async()=>{const s=await api('/api/settings');view(`<div class="card"><h3>إعدادات الذكاء الاصطناعي</h3><div class="row"><select id="ai_provider"><option value="gemini" ${s.ai_provider==='gemini'?'selected':''}>Gemini</option><option value="openai" ${s.ai_provider==='openai'?'selected':''}>OpenAI</option></select><input id="ai_model" value="${esc(s.ai_model)}" placeholder="الموديل"></div><div class="row"><input id="gemini_key" value="${esc(s.gemini_api_key)}" placeholder="Gemini API Key"><input id="openai_key" value="${esc(s.openai_api_key)}" placeholder="OpenAI API Key"></div><input id="ai_base" value="${esc(s.ai_base_url)}" placeholder="OpenAI Base URL"><button onclick="saveSettings()">حفظ</button></div><div class="card"><h3>الاشتراك</h3><div class="muted">${s.subscription?`${esc(s.subscription.package)} — ينتهي ${esc(s.subscription.expires_at)}`:'لا يوجد اشتراك نشط'}</div><input id="act_code" placeholder="كود التفعيل"><button onclick="activateCode()">تفعيل</button></div>`)}
+async function saveSettings(){try{await api('/api/settings','POST',{ai_provider:document.getElementById('ai_provider').value,ai_model:document.getElementById('ai_model').value,gemini_api_key:document.getElementById('gemini_key').value,openai_api_key:document.getElementById('openai_key').value,ai_base_url:document.getElementById('ai_base').value});alert('تم الحفظ')}catch(e){alert(e.message)}}
+async function activateCode(){try{await api('/api/activate','POST',{code:document.getElementById('act_code').value});alert('تم التفعيل');go('settings')}catch(e){alert(e.message)}}
+renders.owner=async()=>{try{const [o,users,codes]=await Promise.all([api('/api/owner/overview'),api('/api/owner/users'),api('/api/owner/codes')]);view(`<div class="card"><h3>لوحة المالك</h3><div class="grid">${Object.entries(o).map(([k,v])=>`<div class="stat"><span class="muted">${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div><button class="sec" onclick="toggleMaintenance()">تبديل الصيانة</button></div><div class="card"><h3>إنشاء كود</h3><div class="row"><input id="c_uses" type="number" value="1" placeholder="الاستخدامات"><input id="c_days" type="number" value="30" placeholder="الأيام"><input id="c_pkg" value="pro" placeholder="الباقة"></div><button onclick="createCode()">إنشاء</button></div><div class="card"><h3>المستخدمون</h3><table><tr><th>ID</th><th>Username</th><th>Role</th><th>Status</th><th>إجراء</th></tr>${users.map(u=>`<tr><td>${u.id}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc(u.status)}</td><td><button class="danger" onclick="setUserStatus(${u.id},'banned')">حظر</button><button class="ok" onclick="setUserStatus(${u.id},'active')">تفعيل</button></td></tr>`).join('')}</table></div><div class="card"><h3>الأكواد</h3>${codes.map(c=>`<div class="item"><b>${esc(c.code)}</b> — ${esc(c.package)} — ${c.used_count}/${c.max_uses} — ${esc(c.expires_at)}</div>`).join('')||'<span class="muted">لا توجد</span>'}</div>`)}catch(e){view('<div class="card">'+esc(e.message)+'</div>')}}
+async function toggleMaintenance(){try{const o=await api('/api/owner/overview');await api('/api/owner/maintenance','POST',{on:o.maintenance!=='on'});go('owner')}catch(e){alert(e.message)}}
+async function createCode(){try{const r=await api('/api/owner/codes','POST',{uses:document.getElementById('c_uses').value,days:document.getElementById('c_days').value,package:document.getElementById('c_pkg').value});alert('الكود: '+r.code);go('owner')}catch(e){alert(e.message)}}
+async function setUserStatus(id,status){try{await api(`/api/owner/users/${id}/status`,'POST',{status});go('owner')}catch(e){alert(e.message)}}
+(async()=>{try{const me=await api('/api/me');document.getElementById('who').textContent=`User ${me.uid} | ${me.owner?'Owner':me.admin?'Admin':'User'}`}catch(e){};go('dashboard')})();
+</script>
+</body>
+</html>"""
+
+def self_test():
+    tables = ["users","projects","telegram_accounts","sources","destinations","relations","content","tasks","published","duplicates","scheduled_posts","templates","activation_codes","subscriptions","notifications","activity_logs"]
+    for t in tables:
+        assert DB.q("SELECT name FROM sqlite_master WHERE type='table' AND name=?", (t,), True), f"missing table {t}"
+    uid = 990001
+    ensure_user(uid, "selftest", "Selftest")
+    pid = DB.x("INSERT INTO projects(user_id,name,created_at) VALUES(?,?,?)", (uid, "Test", now()))
+    sid = DB.x("INSERT INTO sources(project_id,title,chat_id,created_at) VALUES(?,?,?,?)", (pid, "Src", "-1001", now()))
+    did = DB.x("INSERT INTO destinations(project_id,title,chat_id,created_at) VALUES(?,?,?,?)", (pid, "Dst", "-1002", now()))
+    rid = DB.x("INSERT INTO relations(project_id,source_id,destination_id,created_at) VALUES(?,?,?,?)", (pid, sid, did, now()))
+    src = DB.q("SELECT * FROM sources WHERE id=?", (sid,), True)
+    cid = ingest_message(src, 1, "ملخص تاريخ الوحدة الأولى PDF")
+    assert cid and DB.q("SELECT COUNT(*) n FROM tasks WHERE content_id=?", (cid,), True)["n"] == 1
+    c = DB.q("SELECT * FROM content WHERE id=?", (cid,), True)
+    assert "#العنوان" in render_template("#العنوان — #المادة", c, src, None)
+    assert is_owner(OWNER_ID)
+    print("SELF-TEST: OK")
+
+if __name__ == "__main__":
+    if "--requirements" in sys.argv:
+        print(REQUIREMENTS)
+        sys.exit(0)
+    if "--self-test" in sys.argv:
+        self_test()
+        sys.exit(0)
+    if not FASTAPI_OK:
+        print("ثبت المتطلبات أولًا:\n" + REQUIREMENTS)
+        sys.exit(1)
+    uvicorn.run(app, host="0.0.0.0", port=PORT)
