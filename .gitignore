@@ -1,7 +1,0 @@
-__pycache__/
-*.pyc
-.env
-publisher_data/
-*.sqlite3
-*.key
-session.key
