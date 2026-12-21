@@ -1,0 +1,5 @@
+{
+  "deploy": {
+    "startCommand": "python quiz_bot.py"
+  }
+}
