@@ -1,11 +1,10 @@
-python-telegram-bot>=21,<23
+fastapi
+uvicorn[standard]
 telethon
 cryptography
-Pillow
-imagehash
+pillow
 pytesseract
 PyMuPDF
 python-docx
 openpyxl
-SpeechRecognition
-google-genai
+imagehash
